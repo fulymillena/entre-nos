@@ -14,7 +14,8 @@ create table if not exists public.docs (
   col text not null,
   data jsonb not null,
   updated_at timestamptz not null default now(),
-  updated_by uuid default auth.uid()
+  updated_by uuid default auth.uid(),
+  dono uuid references auth.users(id) on delete cascade  -- preenchido = registro pessoal, só o dono vê
 );
 create index if not exists docs_col_idx on public.docs (col);
 
@@ -39,10 +40,10 @@ drop policy if exists "membros leem" on public.docs;
 drop policy if exists "membros inserem" on public.docs;
 drop policy if exists "membros alteram" on public.docs;
 drop policy if exists "membros apagam" on public.docs;
-create policy "membros leem"    on public.docs for select using (public.eh_membro());
-create policy "membros inserem" on public.docs for insert with check (public.eh_membro());
-create policy "membros alteram" on public.docs for update using (public.eh_membro()) with check (public.eh_membro());
-create policy "membros apagam"  on public.docs for delete using (public.eh_membro());
+create policy "membros leem"    on public.docs for select using (public.eh_membro() and (dono is null or dono = auth.uid()));
+create policy "membros inserem" on public.docs for insert with check (public.eh_membro() and (dono is null or dono = auth.uid()));
+create policy "membros alteram" on public.docs for update using (public.eh_membro() and (dono is null or dono = auth.uid())) with check (public.eh_membro() and (dono is null or dono = auth.uid()));
+create policy "membros apagam"  on public.docs for delete using (public.eh_membro() and (dono is null or dono = auth.uid()));
 
 -- 4) Tempo real: o que um salva aparece na hora para o outro
 alter table public.docs replica identity full;
