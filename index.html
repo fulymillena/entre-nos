@@ -268,14 +268,15 @@ function parseCSV(txt,y){
   let iD=head.findIndex(x=>/data|date/.test(x));
   let iV=head.findIndex((x,i)=>i!==iD&&/valor|amount|quantia|preco/.test(x));
   let iT=head.findIndex((x,i)=>i!==iD&&i!==iV&&/descri|hist|estabelec|title|titulo|lancamento|memo|detalhe|nome/.test(x));
-  const iC=head.findIndex(x=>/^categoria/.test(x)),iM=head.findIndex(x=>/^mes$|^mes /.test(x)),iTp=head.findIndex(x=>/tipo/.test(x));
+  const iC=head.findIndex(x=>/^categoria/.test(x)),iM=head.findIndex(x=>/^mes$|^mes /.test(x)),iTp=head.findIndex(x=>/tipo/.test(x)),iP=head.findIndex(x=>/^parcela/.test(x)),iS=head.findIndex(x=>/^situac|^status/.test(x)),iCt=head.findIndex(x=>/^cartao/.test(x));
   let rows=lines.slice(1).map(l=>splitLine(l,d));
   if(iD<0||iV<0){rows=lines.map(l=>splitLine(l,d));const r=rows[0];iD=r.findIndex(x=>dt(x));iV=r.findIndex((x,i)=>i!==iD&&!dt(x)&&/\d/.test(x)&&num(x)!==null&&!/[a-z]{3}/i.test(x));iT=r.findIndex((x,i)=>i!==iD&&i!==iV&&/[a-z]/i.test(x))}
   if(iT<0)iT=[0,1,2].find(i=>i!==iD&&i!==iV);
   return rows.map(r=>{
     const mN=iM>=0?MESN[semAc(r[iM]||'').toLowerCase().trim()]:0;
     const tp=iTp>=0?TIPOS.find(t=>semAc(t).toLowerCase()===semAc(r[iTp]||'').toLowerCase().trim()):'';
-    return {data:dt(r[iD],y,mN),descricao:r[iT]||'',valor:num(r[iV]),cat:iC>=0?(r[iC]||'').trim():'',mesN:mN||0,tipo:tp||''};
+    const tpr=iTp>=0?semAc(r[iTp]||'').toLowerCase().trim():'';const pm=iP>=0?String(r[iP]||'').match(/(\d+)\s*(?:\/|de)\s*(\d+)/):null;
+    return {data:dt(r[iD],y,mN),descricao:r[iT]||'',valor:num(r[iV]),cat:iC>=0?(r[iC]||'').trim():'',mesN:mN||0,tipo:tp||'',ent:/^(entrada|receita)/.test(tpr),parc:pm&&+pm[1]>=1&&+pm[2]>=+pm[1]?pm[1]+'/'+pm[2]:'',prev:iS>=0&&/previst|a receber/.test(semAc(r[iS]||'').toLowerCase()),cartao:iCt>=0?(r[iCt]||'').trim():''};
   }).filter(x=>x.data&&x.valor!==null&&x.valor!==0&&x.descricao&&x.descricao!=='-');
 }
 function bancoOFX(t){const org=(t.match(/<ORG>([^<\r\n]+)/i)||[])[1];const id=(t.match(/<BANKID>([^<\r\n]+)/i)||[])[1];const M={'237':'Bradesco','341':'Itaú','001':'Banco do Brasil','1':'Banco do Brasil','104':'Caixa','033':'Santander','260':'Nubank','077':'Inter','336':'C6 Bank','212':'Banco Original'};return (org&&org.trim())||M[(id||'').trim().replace(/^0+(?=\d{3})/,'')]||M[(id||'').trim()]||''}
@@ -348,10 +349,11 @@ function preparar(raw,origem,tipo,extra){
     const base=r.data+'|'+r.descricao.trim().toLowerCase()+'|'+g.toFixed(2);seen[base]=(seen[base]||0)+1;
     const id=hash((isCasal()?'':contaObj().id+'|')+base+'#'+seen[base]);const k=chave(r.descricao);const pc=achaCat(r.cat);const cat=pc||porRegra(k,r.descricao);
     const naoGasto=/pagamento|pgto|pag boleto|saldo anterior|transf.*recebid|salario|rendimento/i.test(semAc(r.descricao));
-    const dup=!!S.lanc[id];
-    return {id,data:r.data,descricao:r.descricao.trim(),valor:g,chave:k,categoria:cat||'',por:pc?'planilha':cat?'regra':'',dup,inc:!dup&&!(g<0&&(tipo==='extrato'||naoGasto)),
+    const dup=r.ent?!!S.extras[id]:!!S.lanc[id];
+    return {id,ent:!!r.ent,prev:!!r.prev,parc:r.parc||'',data:r.data,descricao:r.descricao.trim(),valor:r.ent?Math.abs(g):g,chave:k,categoria:r.ent?(r.cat||'Pagamento'):(cat||''),por:pc?'planilha':cat?'regra':'',dup,inc:!dup&&(r.ent||!(g<0&&(tipo==='extrato'||naoGasto))),
       tipo:r.tipo||(tipo==='extrato'?'Débito':'Crédito'),mesRef:r.mesN?yPl+'-'+pad(r.mesN):'',conta:contaObj().id,cartao:r.cartao||''};
   });
+  let gk='',gid='',gn=0;rows.forEach(r=>{if(r.ent||!r.parc){gk='';return}const [n,t]=r.parc.split('/').map(Number);const k=r.descricao+'|'+r.cartao+'|'+r.valor+'|'+t;if(k===gk&&n===gn+1){r.grupo=gid}else{gid=hash('grp|'+r.id);r.grupo=gid}gk=k;gn=n});
   pend={origem,tipo,ref,rows,raw,planilha,ano:yPl,txt:extra?.txt,banco:extra?.banco||'',cartao:''};
 }
 
@@ -567,7 +569,7 @@ function gaveta(base){
 function vLanc(){
   const mesesP=ano?Array.from({length:12},(_,i)=>mes.slice(0,4)+'-'+pad(i+1)).filter(m=>m===mes||Object.values(S.lanc).some(l=>daConta(l)&&l.mesRef===m)||extrasDe(m).length):[mes];
   const deps=isCasal()?mesesP.flatMap(m=>pessoas().map((p,i)=>({id:'dep_'+i+'_'+m,entrada:true,deposito:true,data:m+'-01',descricao:'Depósito de '+p.nome,valor:dep(p),categoria:'Depósitos',mesRef:m,pessoaNome:p.nome,pct:pctOf(p),renda:p.renda}))):[];
-  const ents=deps.concat(mesesP.flatMap(m=>extrasDe(m).map(([id,e])=>({id:'ex_'+id,exId:id,entrada:true,data:e.data||e.mes+'-01',descricao:e.descricao,valor:+e.valor||0,categoria:isCasal()?'Entradas':'Receitas',mesRef:e.mes,quem:e.quem}))));
+  const ents=deps.concat(mesesP.flatMap(m=>extrasDe(m).map(([id,e])=>({id:'ex_'+id,exId:id,entrada:true,data:e.data||e.mes+'-01',descricao:e.descricao,valor:+e.valor||0,categoria:e.categoria||(isCasal()?'Entradas':'Receitas'),mesRef:e.mes,quem:e.quem}))));
   let base=periodo().concat(ents);const todosM=['areceber','previsto','semEnt','parcFut'].includes(fVis);
   if(fVis==='parcFut'){const hj=today().slice(0,7);base=Object.values(S.lanc).filter(l=>daConta(l)&&l.grupo&&l.mesRef>hj).concat(Object.entries(PROJ).flatMap(([,v])=>v))}
   else if(todosM){const pm0=pagoMap();base=Object.values(S.lanc).filter(daConta).filter(l=>{const st=stPago(l,pm0).st;return fVis==='areceber'?st!=='pago':fVis==='previsto'?st==='previsto':st==='aberto'})}
@@ -586,7 +588,7 @@ function vLanc(){
 }
 function vImp(){
   if(busy&&!pend)return `<div class="empty"><p class="busy">${h(busy)}</p></div>`;
-  if(pend){const sel=pend.rows.filter(r=>r.inc&&!r.dup);const sem=sel.filter(r=>!r.categoria).length;const tot=sel.reduce((a,r)=>a+r.valor,0);
+  if(pend){const sel=pend.rows.filter(r=>r.inc&&!r.dup);const sem=sel.filter(r=>!r.categoria).length;const selE=sel.filter(r=>r.ent);const tot=sel.filter(r=>!r.ent).reduce((a,r)=>a+r.valor,0);
     return `<h2>Revisar importação</h2><div class="two"><label class="fld">Instituição<input data-act="pbanco" value="${h(pend.banco)}" placeholder="Ex.: Bradesco"></label><label class="fld">Cartão<input data-act="pcartao" value="${h(pend.cartao)}" placeholder="${pend.rows.some(r=>r.cartao)?'Lido do PDF':'Ex.: final 4654'}"></label></div><label class="fld">Conta de destino (todos)<select data-act="destino">${contasVis().map(c=>`<option value="${h(c.id)}" ${c.id===contaObj().id?'selected':''}>${h(c.nome)}</option>`).join('')}</select></label>
     ${pend.planilha?`<div class="blk small" style="padding:12px 14px">Planilha reconhecida: mês, categoria e tipo vêm das colunas dela, e cada categoria vira regra ao salvar.<label class="fld" style="margin:10px 0 0">Ano da planilha<input type="number" data-act="anoPl" value="${pend.ano}" min="2015" max="2100"></label></div>`:
     `<div class="two"><label class="fld">Tipo<select data-act="tipo"><option value="cartao" ${pend.tipo==='cartao'?'selected':''}>Fatura de cartão</option><option value="extrato" ${pend.tipo==='extrato'?'selected':''}>Extrato</option></select></label><label class="fld">Mês da fatura<input type="month" data-act="ref" value="${h(pend.ref)}"></label></div>`}
@@ -594,9 +596,9 @@ function vImp(){
     ${busy?`<p class="busy">${h(busy)}</p>`:''}
     ${pend.totalPdf!=null?(()=>{const s=pend.rows.filter(r=>!/pag boleto|pagamento/i.test(semAc(r.descricao))).reduce((a,r)=>a+r.valor,0);const ok=Math.abs(s-pend.totalPdf)<0.02;return `<p class="tip" style="margin:0 0 10px;${ok?'':'border:1px solid var(--rose)'}">${ok?'✓ ':'⚠ '}Fatura ${h(pend.banco)}: soma dos lançamentos ${brl(s)} ${ok?'confere com':'difere do'} total da fatura (${brl(pend.totalPdf)}).</p>`})():''}
     <p class="small mute" style="margin:0 4px 10px">${h(pend.origem.toUpperCase())} · ${pend.rows.length} linhas · ${pend.rows.filter(r=>r.dup).length} já importadas · pagamentos vêm desmarcados</p>
-    <div class="list">${pend.rows.map((r,i)=>`<div class="it ${r.inc?'':'off'}"><input type="checkbox" class="chk" data-act="inc" data-i="${i}" ${r.inc?'checked':''} ${r.dup?'disabled':''} aria-label="Incluir"><div><b>${h(r.descricao)}</b><div class="meta">${r.mesRef?fmtM(r.mesRef)+' · ':''}${fmtD(r.data)}${r.cartao?' · '+h(r.cartao):''}${parcela(r.descricao)?' · parc. '+parcela(r.descricao):''}${r.dup?' · já importado':''} ${r.categoria?bdg(r.por):''}</div><div class="rsel"><select data-act="pconta" data-i="${i}" aria-label="Conta">${contasVis().map(c=>`<option value="${h(c.id)}" ${c.id===r.conta?'selected':''}>${h(c.nome)}</option>`).join('')}</select>${withConta(r.conta,()=>selCat(r.categoria,`data-act="pcat" data-i="${i}"`))}</div></div><span class="val">${brl(r.valor)}</span></div>`).join('')}</div>
+    <div class="list">${pend.rows.map((r,i)=>`<div class="it ${r.inc?'':'off'}"><input type="checkbox" class="chk" data-act="inc" data-i="${i}" ${r.inc?'checked':''} ${r.dup?'disabled':''} aria-label="Incluir"><div><b>${h(r.descricao)}</b><div class="meta">${r.ent?`<b style="color:var(--ok)">entrada${r.prev?' prevista':''} · +${brl(r.valor)}</b> · `:''}${r.mesRef?fmtM(r.mesRef)+' · ':''}${fmtD(r.data)}${r.cartao?' · '+h(r.cartao):''}${(r.parc||parcela(r.descricao))?' · parc. '+(r.parc||parcela(r.descricao)):''}${r.dup?' · já importado':''} ${r.categoria?bdg(r.por):''}</div><div class="rsel"><select data-act="pconta" data-i="${i}" aria-label="Conta">${contasVis().map(c=>`<option value="${h(c.id)}" ${c.id===r.conta?'selected':''}>${h(c.nome)}</option>`).join('')}</select>${withConta(r.conta,()=>selCat(r.categoria,`data-act="pcat" data-i="${i}"`))}</div></div><span class="val">${brl(r.valor)}</span></div>`).join('')}</div>
     <button data-act="cancelar" style="width:100%">Cancelar</button>
-    <div class="sticky"><button class="pri" data-act="salvar" ${sel.length&&!busy?'':'disabled'}>Salvar ${sel.length} · ${brl(tot)}</button>${sem?`<p class="small mute" style="margin:6px 0 0;text-align:center">${sem} sem categoria vão como "Outros"</p>`:''}</div>`}
+    <div class="sticky"><button class="pri" data-act="salvar" ${sel.length&&!busy?'':'disabled'}>Salvar ${sel.length-selE.length} · ${brl(tot)}${selE.length?' + '+selE.length+' entrada(s)':''}</button>${sem?`<p class="small mute" style="margin:6px 0 0;text-align:center">${sem} sem categoria vão como "Outros"</p>`:''}</div>`}
   const ic=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   return `<h2>Adicionar em ${h(contaObj().nome)}</h2><p class="small mute" style="margin:-8px 4px 14px">Para lançar em outra conta, troque no seletor do topo.</p><div class="opts" id="drop">
   <label class="opt"><span class="oi">${ic('<path d="M4 4h16v16H4zM4 10h16M10 4v16"/>')}</span><span><b>Planilha ou arquivo do banco</b><span class="small mute">Excel, CSV, OFX ou PDF da fatura (Bradesco). Também dá para soltar o arquivo aqui.</span></span><input type="file" data-act="file" accept=".csv,.ofx,.txt,.xlsx,.xls,.pdf" hidden></label>
@@ -673,18 +675,20 @@ async function recat(id,cat){
   toast(`Aprendido: "${l.chave}" agora é ${cat}.`+(outros.length?` ${outros.length} outro(s) atualizado(s).`:''));render();
 }
 async function salvarImp(){
-  if(!ready())return;const sel=pend.rows.filter(r=>r.inc&&!r.dup);
+  if(!ready())return;const sel=pend.rows.filter(r=>r.inc&&!r.dup&&!r.ent);
+  const ents=[];let acc=[];for(const r of pend.rows){if(r.ent){if(r.inc&&!r.dup)ents.push({r,paga:acc.filter(x=>x.inc&&(!x.dup||S.lanc[x.id])).map(x=>x.id)});acc=[]}else acc.push(r)}
   const docs=[];const novas={};
   for(const r of sel){const cat=r.categoria||'Outros';const por=r.categoria?r.por:'padrao';
-    docs.push({id:r.id,conta:r.conta||contaObj().id,banco:pend.banco||'',cartao:r.cartao||pend.cartao||'',data:r.data,descricao:r.descricao,valor:r.valor,chave:r.chave,categoria:cat,por,tipo:r.tipo,origem:pend.origem,mesRef:r.mesRef||pend.ref,parcela:parcela(r.descricao),quem:me||'',criado:Date.now()});
+    docs.push({id:r.id,conta:r.conta||contaObj().id,banco:pend.banco||'',cartao:r.cartao||pend.cartao||'',data:r.data,descricao:r.descricao,valor:r.valor,chave:r.chave,categoria:cat,por,tipo:r.tipo,origem:pend.origem,mesRef:r.mesRef||(pend.planilha?r.data.slice(0,7):pend.ref),parcela:r.parc||parcela(r.descricao),...(r.parc?{parc:r.parc}:{}),...(r.grupo?{grupo:r.grupo}:{}),quem:me||'',criado:Date.now()});
     if(r.categoria&&r.por!=='regra')novas[(r.conta||contaObj().id)+'\u0001'+r.chave]=[cat,r.por];}
   try{
     for(const cid of [...new Set(docs.map(d=>d.conta))]){const nc=withConta(cid,()=>[...new Set(docs.filter(d=>d.conta===cid).map(d=>d.categoria))].filter(c=>!cats().includes(c)));if(nc.length&&S.cfg)await withConta(cid,()=>setConta({categorias:[...cats().filter(x=>x!=='Outros'),...nc,'Outros']}))}
     for(let i=0;i<docs.length;i+=25){busy=`Salvando ${Math.min(i+25,docs.length)} de ${docs.length}…`;render();await Promise.all(docs.slice(i,i+25).map(d=>put('lanc',d.id,d)))}
+    for(const {r,paga} of ents){await put('extras',r.id,{conta:r.conta||contaObj().id,mes:r.data.slice(0,7),data:r.data,descricao:r.descricao,valor:r.valor,categoria:r.categoria||'Pagamento',quem:me||'',quando:Date.now(),origem:pend.origem,...(paga.length?{paga}:{}),...(r.prev?{previsto:true}:{})})}
     const ks=Object.keys(novas);for(let i=0;i<ks.length;i+=25){busy='Aprendendo regras…';render();await Promise.all(ks.slice(i,i+25).map(k=>{const [cid,ch]=k.split('\u0001');return withConta(cid,()=>aprender(ch,novas[k][0],novas[k][1]))}))}
     const ref=docs[docs.length-1]?.mesRef||pend.ref;
     const porConta=[...new Set(docs.map(d=>d.conta))].map(c=>nomeConta(c)+' ('+docs.filter(d=>d.conta===c).length+')').join(', ');
-    toast(`${sel.length} lançamento(s) salvos: ${porConta}.`);mes=pend.planilha?ref:pend.ref;pend=null;view='lanc';
+    toast(`${sel.length} lançamento(s)${ents.length?' e '+ents.length+' entrada(s)':''} salvos${porConta?': '+porConta:''}.`);mes=pend.planilha?ref:pend.ref;pend=null;view='lanc';
   }catch(e){toast('Não consegui salvar: '+(e&&e.message||'erro'))}
   busy='';render();
 }
