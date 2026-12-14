@@ -1,6 +1,6 @@
 // Service worker do Entre nós: guarda a "casca" do app para abrir rápido e offline.
 // Dados do Supabase nunca são guardados aqui (só arquivos do próprio site).
-const CACHE = 'entre-nos-v3';
+const CACHE = 'entre-nos-v6';
 const SHELL = ['./', './index.html', './config.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
