@@ -110,6 +110,7 @@ details summary{cursor:pointer;color:var(--rose);list-style:none;padding:4px 0 1
 .sh-bar{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;margin:-2px -6px 14px}.sh-bar b{text-align:center;font-weight:600;font-size:15px}
 .tb{border:0;background:none;min-height:44px;padding:0 6px;color:var(--mute);font-size:15px}.tb-pri{color:var(--rose);font-weight:600}
 .sh-sum{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px;border-radius:14px;background:var(--bg3);margin-bottom:16px}.sh-sum b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sh-sum .val{font-weight:600;white-space:nowrap}
+.fld input,.fld select{min-width:0;max-width:100%;width:100%;box-sizing:border-box}.fld input[type=date],.fld input[type=month]{-webkit-appearance:none;appearance:none;display:block;min-height:44px;line-height:1.2}input[type=date]::-webkit-date-and-time-value,input[type=month]::-webkit-date-and-time-value{text-align:left;margin:0}input[type=date]::-webkit-calendar-picker-indicator{margin:0;padding:0}
 .egrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 12px}.egrid .fld{margin:0}
 @media(max-width:360px){.egrid{grid-template-columns:minmax(0,1fr)}}
 .del-t{display:block;width:100%;margin-top:22px;border:0;background:none;color:#ff6b86;font-size:14px;min-height:44px}
@@ -407,8 +408,8 @@ const txtFaltam=p=>p.faltam===0?'última parcela':'faltam '+p.faltam;
 const addM=(m,k)=>{let y=+m.slice(0,4),mo=+m.slice(5,7)+k;y+=Math.floor((mo-1)/12);mo=((mo-1)%12+12)%12+1;return y+'-'+pad(mo)};
 let PROJ={},ULT='';
 function calcProj(){
-  const real=Object.values(S.lanc).filter(daConta);ULT=real.map(l=>l.mesRef).filter(Boolean).sort().pop()||'';const out={};if(!ULT){PROJ=out;return}
-  real.forEach(l=>{if(l.mesRef!==ULT)return;const p=getParc(l);if(!p||p.n>=p.tot)return;
+  const real=Object.values(S.lanc).filter(daConta);ULT=real.filter(l=>!l.grupo).map(l=>l.mesRef).filter(Boolean).sort().pop()||'';const out={};if(!ULT){PROJ=out;return}
+  real.forEach(l=>{if(l.mesRef!==ULT||l.grupo)return;const p=getParc(l);if(!p||p.n>=p.tot)return;
     const dia=Math.min(+(l.data||'').slice(8,10)||1,28);
     for(let j=p.n+1;j<=p.tot;j++){const m=addM(ULT,j-p.n);
       (out[m]=out[m]||[]).push({id:'pj_'+l.id+'_'+j,data:m+'-'+pad(dia),descricao:String(l.descricao).replace(PARC,a=>a.replace(/(\d{1,2})(\s*\/\s*)(\d{1,2})$/,(x,q,sep,r)=>(q.length===2?pad(j):j)+sep+r)),valor:l.valor,categoria:l.categoria,tipo:l.tipo,por:'previsto',previsto:true,mesRef:m,parcela:j+'/'+p.tot,de:l.descricao,deMes:l.mesRef})}});
@@ -503,6 +504,8 @@ function formEntrada(){
   <div class="sh-top" style="grid-template-columns:minmax(0,1fr) 40px"><div><b>${isCasal()?'Nova entrada':'Nova receita'}</b><span class="small mute">em ${h(contaObj().nome)}</span></div><button class="x" data-act="fechar" aria-label="Fechar">×</button></div>
   <form id="fExtra" style="margin-top:16px"><div class="two"><label class="fld">Data<input type="date" name="data" value="${today()}"></label><label class="fld">Valor (R$)<input name="v" inputmode="decimal" required placeholder="0,00"></label></div><label class="fld">Descrição<input name="d" required placeholder="${isCasal()?'Ex.: 13º, reembolso':'Ex.: venda, nota fiscal'}"></label><label class="fld">Mês da conta<input type="month" name="mesRef" value="${mes}" required></label><button class="pri" style="width:100%">Adicionar entrada</button></form></section>`;
 }
+function addD(d,k){if(!/^\d{4}-\d{2}-\d{2}$/.test(d||''))return d;if(!k)return d;const m=addM(d.slice(0,7),k);const ult=new Date(+m.slice(0,4),+m.slice(5,7),0).getDate();return m+'-'+pad(Math.min(+d.slice(8,10),ult))}
+function mesPorData(dAnt,dNova,mAnt){if(dAnt===dNova&&mAnt)return mAnt;const m=dNova.slice(0,7);if(!dAnt||!mAnt||!/^\d{4}-\d{2}/.test(dAnt))return m;const dif=(+dNova.slice(0,4)-+dAnt.slice(0,4))*12+(+dNova.slice(5,7)-+dAnt.slice(5,7));const t=+mAnt.slice(0,4)*12+(+mAnt.slice(5,7)-1)+dif;return Math.floor(t/12)+'-'+String(t%12+1).padStart(2,'0')}
 function gaveta(base){
   if(openId==='novaEntrada')return formEntrada();
   const l=openId&&base.find(x=>x.id===openId);if(!l)return '';const pc=l.parc==='-'?'':(l.parc||l.parcela||parcela(l.descricao));
@@ -510,7 +513,7 @@ function gaveta(base){
   const realId=l.entrada?l.exId:l.id;
   const corpo=ed?`<form id="fEditL" class="egrid" data-id="${h(realId)}" data-ent="${l.entrada?1:''}">
     ${l.entrada?'':`<label class="fld">Categoria${selCat(l.categoria,'name="categoria" required')}</label><label class="fld">Tipo<select name="tipo">${TIPOS.map(x=>`<option ${x===l.tipo?'selected':''}>${x}</option>`).join('')}${l.tipo&&!TIPOS.includes(l.tipo)?`<option selected>${h(l.tipo)}</option>`:''}</select></label>`}
-    <label class="fld">Mês da conta<input type="month" name="mesRef" value="${h(l.mesRef)}" required></label>
+    <label class="fld">Data<input type="date" name="data" value="${h(l.data||'')}" required></label>
 
     <label class="fld">Conta<select name="conta">${contasVis().map(c=>`<option value="${h(c.id)}" ${c.id===contaObj().id?'selected':''}>${h(c.nome)}</option>`).join('')}</select></label>
     ${l.entrada?'':(()=>{const gp=getParc(l);return `<div class="fld" style="grid-column:1/-1">Parcela<div class="parc-ed"><input name="pn" inputmode="numeric" aria-label="Número da parcela" value="${gp?gp.n:''}" placeholder="—"><span>de</span><input name="pt" inputmode="numeric" aria-label="Total de parcelas" value="${gp?gp.tot:''}" placeholder="—"><span class="small mute">Deixe vazio se não for parcelado</span></div></div>`})()}</form>
@@ -728,8 +731,9 @@ V.addEventListener('input',e=>{if(e.target.id==='fBusca'){fBusca=e.target.value;
 V.addEventListener('submit',async e=>{
   e.preventDefault();const f=e.target;
   if(f.id==='fEditL'){if(!ready())return;const fd=new FormData(f);const id=f.dataset.id;
-    if(f.dataset.ent){const e=S.extras[id];if(!e)return;await put('extras',id,{...e,mes:fd.get('mesRef'),conta:fd.get('conta')})}
-    else{const l=S.lanc[id];if(!l)return;const cat=fd.get('categoria');const pn=String(fd.get('pn')||'').trim(),pt=String(fd.get('pt')||'').trim();const novo={...l,categoria:cat,tipo:fd.get('tipo'),mesRef:fd.get('mesRef'),conta:fd.get('conta')};delete novo.id;
+    const nd=String(fd.get('data')||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(nd)){toast('Data inválida.');return}
+    if(f.dataset.ent){const e=S.extras[id];if(!e)return;await put('extras',id,{...e,data:nd,mes:mesPorData(e.data,nd,e.mes),conta:fd.get('conta')})}
+    else{const l=S.lanc[id];if(!l)return;const cat=fd.get('categoria');const pn=String(fd.get('pn')||'').trim(),pt=String(fd.get('pt')||'').trim();const novo={...l,categoria:cat,tipo:fd.get('tipo'),data:nd,mesRef:mesPorData(l.data,nd,l.mesRef),conta:fd.get('conta')};delete novo.id;
       if(pn||pt){const a=+pn,b=+pt;if(!(a>=1&&b>=a&&b<=60&&Number.isInteger(a)&&Number.isInteger(b))){toast('Parcela inválida: use, por exemplo, 3 de 10.');return}novo.parc=a+'/'+b;novo.parcela=a+'/'+b}else{if(parcInfo(l.descricao)){novo.parc='-'}else delete novo.parc;novo.parcela=''}
       if(!novo.chave)novo.chave=chave(l.descricao);if(cat!==l.categoria){novo.por='manual';await withConta(novo.conta,()=>aprender(novo.chave,cat,'manual'))}
       await put('lanc',id,{...novo,id})}
@@ -748,7 +752,11 @@ V.addEventListener('submit',async e=>{
   else if(f.id==='fAdd'){if(!ready())return;const fd=new FormData(f);const v=num(fd.get('valor'));if(v===null){toast('Valor inválido.');return}const d=fd.get('descricao').trim();const id=hash('manual|'+Date.now()+'|'+d);const cat=fd.get('categoria');
     const pn=String(fd.get('pn')||'').trim(),pt=String(fd.get('pt')||'').trim();let parc='';if(pn||pt){const a=+pn,b=+pt;if(!(a>=1&&b>=a&&b<=60&&Number.isInteger(a)&&Number.isInteger(b))){toast('Parcela inválida: use, por exemplo, 3 de 10.');return}parc=a+'/'+b}
     const cdest=fd.get('conta')||contaObj().id;
-    await put('lanc',id,{id,conta:cdest,...(parc?{parc}:{}),data:fd.get('data'),descricao:d,valor:v,chave:chave(d),categoria:cat,por:'manual',tipo:fd.get('tipo'),origem:'manual',mesRef:fd.get('mesRef')||mes,parcela:parc||parcela(d),quem:me||'',criado:Date.now()});await withConta(cdest,()=>aprender(chave(d),cat,'manual'));toast('Lançamento adicionado.');render()}
+    const base={conta:cdest,descricao:d,valor:v,chave:chave(d),categoria:cat,por:'manual',tipo:fd.get('tipo'),origem:'manual',quem:me||'',criado:Date.now()};const d0=fd.get('data'),m0=fd.get('mesRef')||mes;
+    if(parc){const [a,b]=parc.split('/').map(Number);const gid=hash('grp|'+Date.now()+'|'+d);
+      for(let j=a;j<=b;j++){const k=j-a;const pid=hash('manual|'+gid+'|'+j);await put('lanc',pid,{...base,id:pid,grupo:gid,parc:j+'/'+b,parcela:j+'/'+b,data:addD(d0,k),mesRef:addM(m0,k)})}
+      await withConta(cdest,()=>aprender(chave(d),cat,'manual'));const n=b-a+1;toast(n>1?n+' parcelas adicionadas, de '+fmtM(m0)+' a '+fmtM(addM(m0,n-1))+'.':'Lançamento adicionado.');render();return}
+    await put('lanc',id,{...base,id,data:d0,mesRef:m0,parcela:parcela(d)});await withConta(cdest,()=>aprender(chave(d),cat,'manual'));toast('Lançamento adicionado.');render()}
 });
 V.addEventListener('dragover',e=>{const d=e.target.closest('#drop');if(d){e.preventDefault();d.classList.add('over')}});
 V.addEventListener('dragleave',e=>{const d=e.target.closest('#drop');if(d)d.classList.remove('over')});
