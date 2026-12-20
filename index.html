@@ -915,6 +915,7 @@ function vMesOp(){
   <section class="hero clk" data-act="go" data-v="lanc" data-f="opReceber" role="button" tabindex="0"><p class="hl">Falta receber · ${h(contaObj().nome)}</p><div class="big">${brl(tFR)}</div><p class="hsub">${naoRec.length} operação(ões) sem recebimento${atras.length?' · '+atras.length+' atrasada(s)':''}</p>
   <div class="hrow"><div class="clk" data-act="go" data-v="lanc" data-f="opPagar"><span>Falta pagar no cartão</span><b>${brl(tFP)}</b></div><div class="clk" data-act="go" data-v="lanc" data-f="opAntec"><span>Ganho com antecipação</span><b>${brl(ganho)}</b></div></div></section>
   <div class="ppl"><div class="card clk" data-act="go" data-v="lanc" data-f="opFat" data-m="${mes}" role="button" tabindex="0"><div class="lbl" style="margin-top:0">Fatura · ${fmtM(mes)}</div><div class="v">${brl(fm.fat)}</div><div class="small mute">soma dos cartões</div></div><div class="card clk" data-act="go" data-v="lanc" data-f="opRec" data-m="${mes}" role="button" tabindex="0"><div class="lbl" style="margin-top:0">Recebido · ${fmtM(mes)}</div><div class="v okc">${brl(fm.ent)}</div><div class="small mute">${fm.prev?'+ '+brl(fm.prev)+' previsto no mês':'nada previsto a mais'}</div></div></div>
+  <button style="width:100%;margin-bottom:14px" data-act="opAntSel">Antecipar parcelas para a fatura de ${fmtM(mes)}</button>
   <section class="blk"><div class="sh"><h3 style="margin:0">Próximos meses</h3><span class="small mute">fatura x entrada</span></div>${chips}${tab}</section>
   ${porC.length?`<section class="blk"><div class="sh"><h3 style="margin:0">Falta pagar por cartão</h3><span class="small mute">${brl(tFP)}</span></div><div class="pc-list" style="margin:0">${porC.map((x,i)=>`<button class="pc" data-act="go" data-v="lanc" data-f="opPagar" data-cart="${h(x.c)}"><span class="pc-ic" style="${i===0?'background:var(--rose);color:#1a0f1f':''}">${ic2()}</span><span class="pc-d"><b>${h(x.c)}</b><span class="t"><i style="width:${x.v/mxC*100}%"></i></span></span><b class="pc-v">${brl(x.v)}</b></button>`).join('')}</div></section>`:''}
   <div class="sh" style="margin:6px 4px 10px"><h3 style="margin:0">Falta receber <span class="cnt">${naoRec.length}</span></h3>${naoRec.length?'<button class="lnk" data-act="opNovoReceb">Registrar recebimento</button>':''}</div>
@@ -954,9 +955,11 @@ function formReceb(pre){const rm=recMap();const ls=opsC().filter(([id])=>!rm[id]
   <div class="fld"><span style="display:flex;justify-content:space-between"><span style="color:var(--ink);font-weight:600">Operações que este dinheiro quita</span><b class="rc-sum" style="color:var(--ink)">${brl(tot)}</b></span>
   ${ls.length?`<div class="pg-box">${ls.map(([id,o])=>`<label class="pg"><input type="checkbox" name="ops" value="${h(id)}" data-v="${+o.valor||0}" ${ss.has(id)?'checked':''}><span><b>${h(o.descricao||'Operação')}</b><small>${o.prev?'previsto '+fmtDA(o.prev):'sem previsão'} · ${h(cartOp(o))} · ${o.n}x</small></span><b>${brl(o.valor)}</b></label>`).join('')}</div><p class="small rc-dif" style="margin:4px 0 0"></p>`:'<span class="small mute">Nenhuma operação a receber.</span>'}</div>
   <button class="pri" style="width:100%">Registrar recebimento</button></form>`}
-function formAntecip(id,o){const ps=(o.parcelas||[]).filter(p=>p.mes>ym()&&!p.antecip);const ms=[];for(let m=ym();ps.length&&m<ps[ps.length-1].mes;m=addM(m,1))ms.push(m);
-  return ps.length?`<form id="fAnt" data-id="${h(id)}"><div class="fld"><span style="color:var(--ink);font-weight:600">Parcelas a antecipar</span><div class="pg-box">${ps.map(p=>`<label class="pg"><input type="checkbox" name="pn" value="${p.n}" data-v="${p.valor}" data-m="${p.mes}"><span><b>Parcela ${p.n} de ${o.n}</b><small>fatura de ${fmtM(p.mes)}</small></span><b>${brl(p.valor)}</b></label>`).join('')}</div></div>
-  <div class="two"><label class="fld">Vai para a fatura de<select name="dest">${ms.map(m=>`<option value="${m}">${fmtM(m)}</option>`).join('')}</select></label><label class="fld">Valor pago (R$)<input name="v" inputmode="decimal" placeholder="0,00"></label></div>
+const iniAnt=o=>{const a=o.mes1||(o.data||'').slice(0,7)||ym(),b=addM(ym(),-12);return a<b?a:b};
+const antecipaveis=o=>{const ini=iniAnt(o);return (o.parcelas||[]).filter(p=>p.mes>ini&&!p.antecip)};
+function formAntecip(id,o,pref){const ps=antecipaveis(o);const ini=iniAnt(o);const ms=[];for(let m=ini;ps.length&&m<ps[ps.length-1].mes;m=addM(m,1))ms.push(m);const def=pref&&ms.includes(pref)?pref:ms.includes(addM(ym(),-1))?addM(ym(),-1):ms[ms.length-1];ms.reverse();
+  return ps.length?`<form id="fAnt" data-id="${h(id)}"><div class="fld"><span style="color:var(--ink);font-weight:600">Parcelas a antecipar</span><div class="pg-box">${ps.map(p=>`<label class="pg"><input type="checkbox" name="pn" value="${p.n}" data-v="${p.valor}" data-m="${p.mes}"><span><b>Parcela ${p.n} de ${o.n}</b><small>fatura de ${fmtM(p.mes)}${p.mes<ym()?' · já fechada':''}</small></span><b>${brl(p.valor)}</b></label>`).join('')}</div></div>
+  <div class="two"><label class="fld">Vai para a fatura de<select name="dest">${ms.map(m=>`<option value="${m}" ${m===def?'selected':''}>${fmtM(m)}${m===ym()?' (atual)':''}</option>`).join('')}</select></label><label class="fld">Valor pago (R$)<input name="v" inputmode="decimal" placeholder="0,00"></label></div>
   <p class="small mute ant-inf" style="margin:0 0 12px">Marque as parcelas. O valor pago já vem com a soma; troque pelo valor com desconto.</p>
   <button class="pri" style="width:100%">Antecipar</button></form>`:'<p class="small mute">Não há parcelas futuras para antecipar.</p>'}
 function gavetaOp(){
@@ -964,9 +967,10 @@ function gavetaOp(){
   const top=(tit,sub)=>`<div class="sheet-bg" data-act="fechar"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="${h(tit)}"><span class="grab"></span><div class="sh-top" style="grid-template-columns:minmax(0,1fr) 40px"><div><b>${h(tit)}</b><span class="small mute">${sub||''}</span></div><button class="x" data-act="fechar" aria-label="Fechar">×</button></div><div style="margin-top:16px">`;
   const end='</div></section>';
   if(k==='opReceb')return top('Registrar recebimento','em '+h(contaObj().nome))+formReceb(opPre)+end;
+  if(k==='opAntSel'){const ls=opsC().filter(([,x])=>antecipaveis(x).length).sort((a,b)=>(a[1].data||'')<(b[1].data||'')?1:-1);return top('Antecipar parcelas','Escolha a operação · vai para a fatura de '+fmtM(opDestPref))+(ls.length?`<div class="list" style="margin:0">${ls.map(([i,x])=>`<button class="it ext row" data-act="opAnt" data-id="${h(i)}"><span class="ic">${ic2()}</span><span><b>${h(x.descricao||'Operação')}</b><span class="meta">${fmtDA(x.data)} · ${h(cartOp(x))} · ${antecipaveis(x).length} parcela(s) antecipáveis</span></span><span class="val">${brl(x.valor)}</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>`).join('')}</div>`:'<p class="small mute">Nenhuma operação com parcelas para antecipar.</p>')+end}
   if(!o)return '';
   if(k==='opEd')return `<div class="sheet-bg" data-act="fechar"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Editar operação"><span class="grab"></span><div class="sh-bar"><button class="tb" data-act="opAbrir" data-id="${h(id)}">Cancelar</button><b>Editar operação</b><button class="tb tb-pri" type="submit" form="fOp">Salvar</button></div>${formOp(o,id)}<button class="del-t" data-act="opDel" data-id="${h(id)}">Excluir operação</button></section>`;
-  if(k==='opAnt')return top('Antecipar parcelas',h(o.descricao))+formAntecip(id,o)+end;
+  if(k==='opAnt')return top('Antecipar parcelas',h(o.descricao))+formAntecip(id,o,opDestPref)+end;
   const rm=recMap();const r=rm[id];const dl=(a,b)=>`<div class="dl"><span>${a}</span><b>${b}</b></div>`;
   const desc=(o.parcelas||[]).filter(p=>p.antecip).reduce((a,p)=>a+(+p.valor-vPar(p)),0);
   return `<div class="sheet-bg" data-act="fechar"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Operação"><span class="grab"></span>
@@ -978,7 +982,7 @@ function gavetaOp(){
   ${r?`<button style="width:100%;margin-top:10px" data-act="opDesRec" data-id="${h(id)}">Desfazer recebimento</button>`:`<button class="pri" style="width:100%;margin-top:10px" data-act="opNovoReceb" data-id="${h(id)}">Registrar recebimento</button>`}
   ${(o.parcelas||[]).some(p=>p.antecip)?`<button class="lnk" style="display:block;margin:14px auto 0" data-act="opDesAnt" data-id="${h(id)}">Desfazer antecipações</button>`:''}</section>`;
 }
-let opPre=[];
+let opPre=[],opDestPref='';
 function vImpOp(){
   return `<h2>Nova operação</h2><p class="small mute" style="margin:-8px 4px 14px">Compra parcelada no cartão em ${h(contaObj().nome)}. O app cria as parcelas e o valor a receber.</p>
   <section class="blk">${formOp(null,'')}<button class="pri" type="submit" form="fOp" style="width:100%;margin-top:16px">Adicionar operação</button></section>
@@ -994,7 +998,8 @@ V.addEventListener('click',async e=>{
   else if(a==='opF'){fVis=t.dataset.f;render()}
   else if(a==='opMesTodos'){opTodos=true;render()}
   else if(a==='opEd'){openId='opEd:'+t.dataset.id;render()}
-  else if(a==='opAnt'){openId='opAnt:'+t.dataset.id;render()}
+  else if(a==='opAnt'){if(!t.closest('.sheet')||openId!=='opAntSel')opDestPref=view==='mes'&&openId==='opAntSel'?mes:'';openId='opAnt:'+t.dataset.id;render()}
+  else if(a==='opAntSel'){opDestPref=mes;openId='opAntSel';render()}
   else if(a==='opNovoReceb'){opPre=t.dataset.id?[t.dataset.id]:[];openId='opReceb';render()}
   else if(a==='opDel'){if(!t.dataset.ok){t.dataset.ok=1;t.textContent='Toque de novo para excluir a operação';return}if(!ready())return;const id=t.dataset.id;const r=recMap()[id];if(r){const ops=r.r.ops.filter(x=>x!==id);ops.length?await put('receb',r.id,{...r.r,ops}):await del('receb',r.id)}await del('ops',id);openId=null;toast('Operação excluída.');render()}
   else if(a==='opDesRec'){if(!ready())return;const id=t.dataset.id;const r=recMap()[id];if(!r)return;const ops=r.r.ops.filter(x=>x!==id);if(ops.length)await put('receb',r.id,{...r.r,ops,valor:Math.max(0,+r.r.valor-(+S.ops[id].valor||0))});else await del('receb',r.id);toast('Recebimento desfeito.');render()}
